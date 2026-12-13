@@ -1,0 +1,74 @@
+=== INST GOLD AUTO INSPECTION ===
+
+=== FIREBASE ADMIN FILES ===
+G:\GProjects\inst-dashboard\lib\firebase-admin.ts
+G:\GProjects\inst-dashboard\lib\firebase.ts
+G:\GProjects\inst-dashboard\services\firebaseHistory.ts
+G:\GProjects\inst-dashboard\services\firebaseUniverse.ts
+
+=== PACKAGE VERSIONS ===
+temp-dashboard@0.1.0 G:\GProjects\inst-dashboard
+Gö£GöÇGöÇ dukascopy-node@1.52.0
+Gö£GöÇGöÇ firebase-admin@14.0.0
+GööGöÇGöÇ firebase@12.13.0
+
+
+=== APP ROUTER ===
+admin
+api
+chart-analysis
+components
+corporate-events
+fundamental-analysis
+heatmap
+institution-login
+institutional-analysis
+institutional-desk
+institutional-overview
+live-dashboard
+macro
+market-heatmap
+market-state
+news
+pattern-analysis
+portfolio
+scanner
+sector
+sector-heatmap
+swing-fib
+technical-analysis
+volume-delivery
+watchlist
+
+=== ENVIRONMENT VARIABLE NAMES ONLY ===
+KITE_API_KEY
+KITE_API_SECRET
+NEXT_PUBLIC_KITE_API_KEY
+FIREBASE_PROJECT_ID
+FIREBASE_CLIENT_EMAIL
+FIREBASE_PRIVATE_KEY
+NEXT_PUBLIC_FIREBASE_API_KEY
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+NEXT_PUBLIC_FIREBASE_PROJECT_ID
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+NEXT_PUBLIC_FIREBASE_APP_ID
+ENGINE_WRITE_MODE
+
+=== GOLD CSV ===
+
+
+FullName : G:\GProjects\inst-dashboard\data\gold\XAUUSD_H4_DUKASCOPY.csv
+Length   : 211672
+
+
+
+
+
+=== GIT STATUS ===
+ M package-lock.json
+ M package.json
+?? INST-GOLD-PROJECT-REPORT.txt
+?? data/gold/
+?? test-xauusd-live.cjs
+?? test-xauusd-tick.cjs
