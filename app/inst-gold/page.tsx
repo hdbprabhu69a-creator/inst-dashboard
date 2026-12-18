@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useRef, useState } from "react";
 
@@ -42,14 +42,28 @@ type SwingPivot = {
 function buildSwingLabels(candles: Candle[]): Map<number, string> {
   const labels = new Map<number, string>();
 
-  for (let i = 1; i < candles.length; i++) {
-    const current = candles[i].close;
-    const previous = candles[i - 1].close;
+  const sorted = [...candles].sort(
+    (a, b) => a.timestamp - b.timestamp
+  );
 
-    if (current > previous) {
-      labels.set(i, "LH");
-    } else if (current < previous) {
-      labels.set(i, "HL");
+  for (let i = 1; i < sorted.length; i++) {
+    const previous = sorted[i - 1];
+    const current = sorted[i];
+
+    const highLabel =
+      current.high > previous.high ? "HH" :
+      current.high < previous.high ? "LH" : "";
+
+    const lowLabel =
+      current.low > previous.low ? "HL" :
+      current.low < previous.low ? "LL" : "";
+
+    const structure = [highLabel, lowLabel]
+      .filter(Boolean)
+      .join(" ");
+
+    if (structure) {
+      labels.set(current.timestamp, structure);
     }
   }
 
@@ -125,8 +139,6 @@ export default function InstGoldPage() {
 
       setLoading(true);
       setError("");
-      setCandles([]);
-
       try {
         const selectedFrom = new Date(`${fromDate}T00:00:00+05:30`);
         let from = selectedFrom.getTime();
@@ -183,9 +195,11 @@ export default function InstGoldPage() {
     }
 
     loadCandles();
+    const timer = (instrument === "XAUUSD" || instrument === "MCX") && (timeframe === "30M" || timeframe === "4H" || timeframe === "1D" || timeframe === "1W" || timeframe === "1M") ? window.setInterval(loadCandles, 5000) : undefined;
 
     return () => {
       active = false;
+      if (timer) window.clearInterval(timer);
     };
   }, [instrument, timeframe, fromDate, toDate, selectedMcxToken]);
 
@@ -236,7 +250,7 @@ export default function InstGoldPage() {
     }
 
     loadCmp();
-    const timer = window.setInterval(loadCmp, 30000);
+    const timer = window.setInterval(loadCmp, instrument === "DXY" ? 30000 : 5000);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -478,7 +492,13 @@ export default function InstGoldPage() {
       second: "2-digit",
       hour12: false,
     });
-  const fmt = (n: number) => n.toFixed(3);
+  const fmt = (n: number) => n.toFixed(2);
+
+  const displayCandles = instrument === "MCX" && cmp.price !== null && candles.length > 0
+    ? candles.map((c, i) => i === candles.length - 1
+        ? { ...c, high: Math.max(c.high, cmp.price!), low: Math.min(c.low, cmp.price!), close: cmp.price! }
+        : c)
+    : candles;
 
   const swingLabels = buildSwingLabels(candles);
   const structureLabels = swingLabels;
@@ -495,18 +515,17 @@ export default function InstGoldPage() {
     }
   }
 
-  const structureDisplay = (index: number) =>
-    structureLabels.get(index) || "";
+  const structureDisplay = (timestamp: number) =>
+    structureLabels.get(timestamp) || "";
 
   const arrowDisplay = (index: number) => {
     const trend = closeTrend.get(index);
-    return trend === "UP" ? "â†‘" :
-      trend === "DOWN" ? "â†“" :
-      trend === "SIDEWAYS" ? "â†’" : "â€”";
+    return trend === "UP" ? "↑" :
+      trend === "DOWN" ? "↓" :
+      trend === "SIDEWAYS" ? "→" : "—";
   };
 
-  const combinedDisplay = (index: number) =>
-    structureDisplay(index);
+  const combinedDisplay = (timestamp: number) => structureDisplay(timestamp);
   const timeFmt = (timestamp: number) =>
     new Date(timestamp).toLocaleTimeString("en-GB", {
       hour: "2-digit",
@@ -546,7 +565,7 @@ export default function InstGoldPage() {
       ...LEVELS.map(x => `${x}%`)
     ];
 
-    const rows = candles.map((c, index) => [
+    const rows = displayCandles.map((c, index) => [
       dateFmt(c.timestamp),
       timeFmt(c.timestamp),
       fmt(c.open),
@@ -661,7 +680,6 @@ export default function InstGoldPage() {
                 >
                   DXY
                 </button>
-
                 <div className="my-1 border-t border-[#D4AF37]"></div>
 
 
@@ -700,7 +718,7 @@ export default function InstGoldPage() {
 
           <span className="flex h-full min-w-0 items-center px-3 text-xs font-bold tracking-wide text-[#FFD700]">
             <span className="text-base font-bold tabular-nums text-[#FFD700]">
-              {cmp.price !== null ? cmp.price.toFixed(3) : "N/A"}
+              {cmp.price !== null ? cmp.price.toFixed(2) : "N/A"}
             </span>
             <span className="ml-2 text-base font-bold tabular-nums text-[#D4AF37]">
               {cmp.timestamp !== null ? cmpTime(cmp.timestamp) + " IST" : ""}
@@ -814,7 +832,7 @@ export default function InstGoldPage() {
                   <td key={key} className={`border border-[#B8860B] px-2 py-2 font-bold ${
                     i < 2 ? "text-red-700" : i === 2 ? "text-[#7C5A20]" : "text-green-700"
                   }`}>
-                    {r.values ? fmt(r.values[key]) : "â€”"}
+                    {r.values ? fmt(r.values[key]) : "—"}
                   </td>
                 ))}
               </tr>
@@ -844,14 +862,14 @@ export default function InstGoldPage() {
               {swingRows.map((r, index) => (
                 <tr key={r.label} className={index % 2 === 0 ? "bg-[#FAF9F5]" : "bg-[#F0EEE6]"}>
                   <td className="border border-[#B8860B] px-2 py-2 font-bold text-cyan-600">{r.label}</td>
-                  <td className="border border-[#B8860B] px-2 py-2 font-bold text-[#166534]">{r.high === null ? "â€”" : fmt(r.high)}</td>
-                  <td className="border border-[#B8860B] px-2 py-2 font-bold text-[#B91C1C]">{r.low === null ? "â€”" : fmt(r.low)}</td>
-                  <td className="border border-[#B8860B] px-2 py-2 font-bold text-cyan-600">{r.range === null ? "â€”" : fmt(r.range)}</td>
-                  <td className="border border-[#B8860B] px-2 py-2 text-[#1F2937]">{r.hd || "â€”"}</td>
-                  <td className="border border-[#B8860B] px-2 py-2 text-[#1F2937]">{r.ld || "â€”"}</td>
+                  <td className="border border-[#B8860B] px-2 py-2 font-bold text-[#166534]">{r.high === null ? "—" : fmt(r.high)}</td>
+                  <td className="border border-[#B8860B] px-2 py-2 font-bold text-[#B91C1C]">{r.low === null ? "—" : fmt(r.low)}</td>
+                  <td className="border border-[#B8860B] px-2 py-2 font-bold text-cyan-600">{r.range === null ? "—" : fmt(r.range)}</td>
+                  <td className="border border-[#B8860B] px-2 py-2 text-[#1F2937]">{r.hd || "—"}</td>
+                  <td className="border border-[#B8860B] px-2 py-2 text-[#1F2937]">{r.ld || "—"}</td>
                   {LEVELS.map((level, i) => (
                     <td key={level} className={`border border-[#B8860B] px-2 py-2 font-bold ${["text-[#16804A]", "text-[#56851B]", "text-[#7C5A20]", "text-[#C05A22]", "text-[#B91C1C]"][i]}`}>
-                      {r.high === null || r.low === null ? "â€”" : fmt(swingFib(r.high, r.low, level))}
+                      {r.high === null || r.low === null ? "—" : fmt(swingFib(r.high, r.low, level))}
                     </td>
                   ))}
                 </tr>
@@ -886,7 +904,7 @@ export default function InstGoldPage() {
           </thead>
 
           <tbody>
-            {candles.map((c, index) => (
+            {[...candles].reverse().map((c, index) => (
               <tr
                 key={c.timestamp}
                 className={index % 2 === 0 ? "bg-[#FAF9F5]" : "bg-[#F0EEE6]"}
@@ -903,7 +921,7 @@ export default function InstGoldPage() {
                 <td className="border border-[#B8860B] px-1 py-1 text-xs whitespace-nowrap font-bold text-[#7C5A20]">{fmt(c.close)}</td>
 
                 <td className="border border-[#B8860B] px-1 py-1 text-base whitespace-nowrap font-black">
-                  <span className="text-[#7C5A20]">{structureDisplay(index)}</span>
+                  <span className="text-[#7C5A20]">{structureDisplay(c.timestamp)}</span>
                 </td>
                 <td className="border border-[#B8860B] px-1 py-1 text-xs whitespace-nowrap font-bold text-[#7C5A20]">{fmt(pvt(c))}</td>
 
@@ -936,6 +954,8 @@ export default function InstGoldPage() {
     </main>
   );
 }
+
+
 
 
 

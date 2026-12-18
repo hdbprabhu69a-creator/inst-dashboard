@@ -1,4 +1,4 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { goldDb } from "@/lib/inst-gold/firebase-admin";
 import { GOLD_COLLECTIONS, GOLD_START_MS } from "@/lib/inst-gold/schema";
 
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const snap = await goldDb.collection(GOLD_COLLECTIONS["4H"])
+  const snap = await goldDb.collection(GOLD_COLLECTIONS["30M"])
     .where("timestamp", ">=", GOLD_START_MS)
     .orderBy("timestamp", "asc").get();
 
@@ -60,5 +60,5 @@ export async function POST(req: NextRequest) {
     counts[tf] = docs.length;
   }
 
-  return NextResponse.json({ success: true, source4HCandles: source.length, generated: counts });
+  return NextResponse.json({ success: true, source30MCandles: source.length, generated: counts });
 }
