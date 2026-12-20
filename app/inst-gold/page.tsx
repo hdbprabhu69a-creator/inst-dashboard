@@ -30,6 +30,38 @@ type Candle = {
   close: number;
 };
 
+type SectorStock = {
+  symbol: string;
+  sector: string;
+  instrumentToken: number | string;
+  cmp?: number | null;
+  liveCmp?: number | null;
+  updatedAt?: string;
+};
+
+type KiteHistoryCandle = {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+};
+
+function mapKiteCandles(data: KiteHistoryCandle[]): Candle[] {
+  return (data || [])
+    .map(c => ({
+      timestamp: new Date(c.time).getTime(),
+      open: Number(c.open),
+      high: Number(c.high),
+      low: Number(c.low),
+      close: Number(c.close),
+    }))
+    .filter(c =>
+      [c.timestamp, c.open, c.high, c.low, c.close].every(Number.isFinite)
+    )
+    .sort((a, b) => a.timestamp - b.timestamp);
+}
+
 const LEVELS = [23.6, 38.2, 50, 61.8, 78.6];
 
 const TIMEFRAMES: Timeframe[] = ["30M", "4H", "1D", "1W", "1M"];
@@ -71,7 +103,10 @@ function buildSwingLabels(candles: Candle[]): Map<number, string> {
 }
 
 export default function InstGoldPage() {
-  const [instrument, setInstrument] = useState<"XAUUSD" | "DXY" | "MCX">("XAUUSD");
+  const [instrument, setInstrument] = useState<"XAUUSD" | "DXY" | "MCX" | "SECTOR">("XAUUSD");
+  const [sectorStocks, setSectorStocks] = useState<SectorStock[]>([]);
+  const [selectedSector, setSelectedSector] = useState("");
+  const [selectedStockSymbol, setSelectedStockSymbol] = useState("");
   const [mcxContracts, setMcxContracts] = useState<McxContract[]>([]);
   const [selectedMcxToken, setSelectedMcxToken] = useState<string>("");
   const [instrumentMenuOpen, setInstrumentMenuOpen] = useState(false);
@@ -118,6 +153,19 @@ export default function InstGoldPage() {
   });
 
 
+  const sectorOptions = Array.from(
+    new Set(sectorStocks.map(stock => stock.sector).filter(Boolean))
+  ).sort();
+
+  const filteredSectorStocks = sectorStocks
+    .filter(stock => stock.sector === selectedSector)
+    .sort((a, b) => a.symbol.localeCompare(b.symbol));
+
+  const selectedStock = sectorStocks.find(
+    stock => stock.symbol === selectedStockSymbol &&
+      stock.sector === selectedSector
+  );
+
   const fromDateRef = useRef<HTMLInputElement>(null);
   const toDateRef = useRef<HTMLInputElement>(null);
 
@@ -126,6 +174,71 @@ export default function InstGoldPage() {
     const [year, month, day] = date.split("-");
     return `${day}/${month}/${year.slice(-2)}`;
   };
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadSectorStocks() {
+      try {
+        const response = await fetch("/api/swing-fib/stocks", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error(`Stock API Error: ${response.status}`);
+        }
+
+        const result = await response.json();
+
+        const stocks: SectorStock[] = Array.isArray(result.stocks)
+          ? result.stocks.filter((stock: SectorStock) =>
+              Boolean(stock.symbol) &&
+              Boolean(stock.sector) &&
+              Number.isFinite(Number(stock.instrumentToken))
+            )
+          : [];
+
+        if (!active) return;
+
+        setSectorStocks(stocks);
+
+        const sectors = Array.from(
+          new Set(stocks.map(stock => stock.sector))
+        ).sort();
+
+        if (sectors.length) {
+          const firstSector = sectors[0];
+
+          setSelectedSector(current =>
+            sectors.includes(current) ? current : firstSector
+          );
+
+          const firstStock = stocks.find(
+            stock => stock.sector === firstSector
+          );
+
+          if (firstStock) {
+            setSelectedStockSymbol(current =>
+              stocks.some(stock =>
+                stock.sector === firstSector &&
+                stock.symbol === current
+              )
+                ? current
+                : firstStock.symbol
+            );
+          }
+        }
+      } catch (error) {
+        console.error("Sector stock loading failed:", error);
+      }
+    }
+
+    loadSectorStocks();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -159,6 +272,46 @@ export default function InstGoldPage() {
           );
         }
         const to = new Date(`${toDate}T00:00:00+05:30`).getTime() + (timeframe === "30M" ? 27 : 24) * 60 * 60 * 1000;
+
+        if (instrument === "SECTOR") {
+          if (!selectedStock?.instrumentToken) {
+            if (active) {
+              setCandles([]);
+              setLoading(false);
+            }
+            return;
+          }
+
+          const historyPeriod =
+            timeframe === "1D" ? "D" :
+            timeframe === "1W" ? "W" :
+            timeframe === "1M" ? "M" : timeframe;
+
+          const historyUrl =
+            `/api/kite/history?token=${encodeURIComponent(String(selectedStock.instrumentToken))}&period=${historyPeriod}`;
+
+          const response = await fetch(historyUrl, {
+            cache: "no-store",
+          });
+
+          if (!response.ok) {
+            throw new Error(`Kite History API Error: ${response.status}`);
+          }
+
+          const result = await response.json();
+
+          if (result.error || result.success === false) {
+            throw new Error(result.error || "Stock history unavailable");
+          }
+
+          const valid = mapKiteCandles(result.candles || [])
+            .filter(c =>
+              c.timestamp >= from && c.timestamp <= to
+            );
+
+          if (active) setCandles(valid);
+          return;
+        }
 
         if (instrument === "MCX" && !selectedMcxToken) {
           if (active) setLoading(false);
@@ -201,13 +354,34 @@ export default function InstGoldPage() {
       active = false;
       if (timer) window.clearInterval(timer);
     };
-  }, [instrument, timeframe, fromDate, toDate, selectedMcxToken]);
+  }, [instrument, timeframe, fromDate, toDate, selectedMcxToken, selectedStockSymbol, selectedSector]);
 
   useEffect(() => {
     let active = true;
 
     async function loadCmp() {
       try {
+        if (instrument === "SECTOR") {
+          const stock = sectorStocks.find(
+            item =>
+              item.symbol === selectedStockSymbol &&
+              item.sector === selectedSector
+          );
+
+          const price = Number(stock?.liveCmp ?? stock?.cmp);
+
+          if (active) {
+            setCmp({
+              price: Number.isFinite(price) && price > 0 ? price : null,
+              timestamp: stock?.updatedAt
+                ? new Date(stock.updatedAt).getTime()
+                : Date.now(),
+              status: stock ? "STOCK DATA" : "N/A",
+            });
+          }
+          return;
+        }
+
         if (instrument === "MCX") {
           const response = await fetch("/api/inst-mcx/cmp", { cache: "no-store" });
           if (!response.ok) throw new Error("MCX CMP unavailable");
@@ -255,7 +429,7 @@ export default function InstGoldPage() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [instrument, selectedMcxToken]);
+  }, [instrument, selectedMcxToken, selectedStockSymbol, selectedSector]);
 
   // Load MCX contracts independently so they appear in the dropdown.
   useEffect(() => {
@@ -295,9 +469,12 @@ export default function InstGoldPage() {
         const from = to - 366 * 24 * 60 * 60 * 1000;
 
         if (instrument === "MCX" && !selectedMcxToken) return;
+        if (instrument === "SECTOR" && !selectedStock?.instrumentToken) return;
         const swingUrl = instrument === "MCX"
           ? `/api/inst-mcx/candles?instrumentToken=${encodeURIComponent(selectedMcxToken)}&timeframe=1D&from=${from}&to=${to}`
-          : `/api/inst-${instrument === "DXY" ? "dxy" : "gold"}/candles?timeframe=1D&from=${from}&to=${to}`;
+          : instrument === "SECTOR"
+            ? `/api/kite/history?token=${encodeURIComponent(String(selectedStock?.instrumentToken ?? ""))}&period=D`
+            : `/api/inst-${instrument === "DXY" ? "dxy" : "gold"}/candles?timeframe=1D&from=${from}&to=${to}`;
         const response = await fetch(swingUrl, { cache: "no-store" });
 
         if (!response.ok) throw new Error(`API Error: ${response.status}`);
@@ -305,11 +482,13 @@ export default function InstGoldPage() {
         const result = await response.json();
         if (result.error) throw new Error(result.error);
 
-        const valid = (result.candles || [])
-          .filter((c: Candle) =>
-            [c.timestamp, c.high, c.low, c.close].every(Number.isFinite)
-          )
-          .sort((a: Candle, b: Candle) => a.timestamp - b.timestamp);
+        const valid = instrument === "SECTOR"
+          ? mapKiteCandles(result.candles || [])
+          : (result.candles || [])
+              .filter((c: Candle) =>
+                [c.timestamp, c.high, c.low, c.close].every(Number.isFinite)
+              )
+              .sort((a: Candle, b: Candle) => a.timestamp - b.timestamp);
 
         if (active) setSwingCandles(valid);
       } catch (e) {
@@ -324,7 +503,7 @@ export default function InstGoldPage() {
     loadSwingData();
 
     return () => { active = false; };
-  }, [showSwing, instrument, selectedMcxToken]);
+  }, [showSwing, instrument, selectedMcxToken, selectedStockSymbol, selectedSector]);
 
   // Load independent XAUUSD Spot daily history for D/W/M pivot calculations.
   useEffect(() => {
@@ -337,9 +516,12 @@ export default function InstGoldPage() {
         const from = to - 400 * 24 * 60 * 60 * 1000;
 
         if (instrument === "MCX" && !selectedMcxToken) return;
+        if (instrument === "SECTOR" && !selectedStock?.instrumentToken) return;
         const pivotUrl = instrument === "MCX"
           ? `/api/inst-mcx/candles?instrumentToken=${encodeURIComponent(selectedMcxToken)}&timeframe=1D&from=${from}&to=${to}`
-          : `/api/inst-${instrument === "DXY" ? "dxy" : "gold"}/candles?timeframe=1D&from=${from}&to=${to}`;
+          : instrument === "SECTOR"
+            ? `/api/kite/history?token=${encodeURIComponent(String(selectedStock?.instrumentToken ?? ""))}&period=D`
+            : `/api/inst-${instrument === "DXY" ? "dxy" : "gold"}/candles?timeframe=1D&from=${from}&to=${to}`;
         const response = await fetch(pivotUrl, { cache: "no-store" });
 
         if (!response.ok) throw new Error(`API Error: ${response.status}`);
@@ -347,11 +529,13 @@ export default function InstGoldPage() {
         const result = await response.json();
         if (result.error) throw new Error(result.error);
 
-        const valid = (result.candles || [])
-          .filter((c: Candle) =>
-            [c.timestamp, c.open, c.high, c.low, c.close].every(Number.isFinite)
-          )
-          .sort((a: Candle, b: Candle) => a.timestamp - b.timestamp);
+        const valid = instrument === "SECTOR"
+          ? mapKiteCandles(result.candles || [])
+          : (result.candles || [])
+              .filter((c: Candle) =>
+                [c.timestamp, c.open, c.high, c.low, c.close].every(Number.isFinite)
+              )
+              .sort((a: Candle, b: Candle) => a.timestamp - b.timestamp);
 
         if (active) setPivotCandles(valid);
       } catch (e) {
@@ -364,7 +548,7 @@ export default function InstGoldPage() {
 
     loadPivotData();
     return () => { active = false; };
-  }, [instrument, selectedMcxToken]);
+  }, [instrument, selectedMcxToken, selectedStockSymbol, selectedSector]);
 
   const swingPeriods = [
     { label: "1W", days: 7 },
@@ -586,7 +770,7 @@ export default function InstGoldPage() {
     const a = document.createElement("a");
 
     a.href = url;
-    a.download = `${instrument}${instrument === "MCX" ? "_" + selectedMcxToken : ""}_${timeframe}_${fromDate}_TO_${toDate}.csv`;
+    a.download = `${instrument}${instrument === "MCX" ? "_" + selectedMcxToken : instrument === "SECTOR" ? "_" + selectedStockSymbol : ""}_${timeframe}_${fromDate}_TO_${toDate}.csv`;
     a.click();
 
     URL.revokeObjectURL(url);
@@ -617,7 +801,9 @@ export default function InstGoldPage() {
                   ? "XAUUSD SPOT"
                   : instrument === "DXY"
                     ? "DXY"
-                    : "GOLD PETAL (MCX)"}
+                    : instrument === "SECTOR"
+                      ? "SECTOR - " + (selectedStockSymbol || "SELECT STOCK")
+                      : "GOLD PETAL (MCX)"}
                 {instrument === "MCX" && selectedMcxToken
                   ? " - " + (mcxContracts.find(c => String(c.instrumentToken) === selectedMcxToken)?.tradingSymbol || "")
                   : ""}
@@ -680,6 +866,40 @@ export default function InstGoldPage() {
                 >
                   DXY
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInstrument("SECTOR");
+                    setTimeframe("30M");
+                    setShowSwing(false);
+                    setCandles([]);
+                    setSwingCandles([]);
+                    setPivotCandles([]);
+                    setCmp({ price: null, timestamp: null, status: "LOADING" });
+                    setError("");
+                    setInstrumentMenuOpen(false);
+
+                    const today = new Date();
+                    const localDate = (d: Date) => {
+                      const y = d.getFullYear();
+                      const m = String(d.getMonth() + 1).padStart(2, "0");
+                      const day = String(d.getDate()).padStart(2, "0");
+                      return `${y}-${m}-${day}`;
+                    };
+
+                    setFromDate("2024-01-01");
+                    setToDate(localDate(today));
+                  }}
+                  className={`block w-full rounded px-3 py-2.5 text-left text-sm font-bold ${
+                    instrument === "SECTOR"
+                      ? "bg-[#D4AF37] text-[#211804]"
+                      : "text-[#FFD700] hover:bg-[#72520C]"
+                  }`}
+                >
+                  SECTOR STOCKS
+                </button>
+
                 <div className="my-1 border-t border-[#D4AF37]"></div>
 
 
@@ -742,6 +962,56 @@ export default function InstGoldPage() {
           ))}
         </div>
 
+        {instrument === "SECTOR" && (
+          <>
+            <select
+              value={selectedSector}
+              onChange={e => {
+                const nextSector = e.target.value;
+                const firstStock = sectorStocks.find(
+                  stock => stock.sector === nextSector
+                );
+
+                setSelectedSector(nextSector);
+                setSelectedStockSymbol(firstStock?.symbol || "");
+                setCandles([]);
+                setSwingCandles([]);
+                setPivotCandles([]);
+                setError("");
+                setSwingError("");
+              }}
+              className="h-10 max-w-[160px] rounded border border-[#D4AF37] bg-[#241B08] px-2 text-xs font-bold text-[#FFD700]"
+            >
+              <option value="">SELECT SECTOR</option>
+              {sectorOptions.map(sector => (
+                <option key={sector} value={sector}>
+                  {sector}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedStockSymbol}
+              onChange={e => {
+                setSelectedStockSymbol(e.target.value);
+                setCandles([]);
+                setSwingCandles([]);
+                setPivotCandles([]);
+                setError("");
+                setSwingError("");
+              }}
+              className="h-10 max-w-[150px] rounded border border-[#D4AF37] bg-[#241B08] px-2 text-xs font-bold text-[#FFD700]"
+            >
+              <option value="">SELECT STOCK</option>
+              {filteredSectorStocks.map(stock => (
+                <option key={stock.symbol} value={stock.symbol}>
+                  {stock.symbol}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+
         <button
           type="button"
           onClick={() => setShowSwing(v => !v)}
@@ -766,7 +1036,7 @@ export default function InstGoldPage() {
           <input
             ref={fromDateRef}
             type="date"
-            min={instrument === "DXY" ? "2026-09-13" : "2026-10-01"}
+            min={instrument === "SECTOR" ? "2024-01-01" : instrument === "DXY" ? "2026-09-13" : "2026-10-01"}
             value={fromDate}
             onChange={e => setFromDate(e.target.value)}
             className="absolute h-px w-px opacity-0 pointer-events-none"
@@ -787,7 +1057,7 @@ export default function InstGoldPage() {
           <input
             ref={toDateRef}
             type="date"
-            min={fromDate || (instrument === "DXY" ? "2026-09-13" : "2026-10-01")}
+            min={fromDate || (instrument === "SECTOR" ? "2024-01-01" : instrument === "DXY" ? "2026-09-13" : "2026-10-01")}
             value={toDate}
             onChange={e => setToDate(e.target.value)}
             className="absolute h-px w-px opacity-0 pointer-events-none"
@@ -944,7 +1214,7 @@ export default function InstGoldPage() {
             {!loading && candles.length === 0 && (
               <tr>
                 <td colSpan={13} className="py-8 text-neutral-500">
-                  No {instrument === "MCX" ? "MCX" : "Firestore"} {timeframe} candle data for selected date range.
+                  No {instrument === "MCX" ? "MCX" : instrument === "SECTOR" ? selectedStockSymbol : "Firestore"} {timeframe} candle data for selected date range.
                 </td>
               </tr>
             )}
